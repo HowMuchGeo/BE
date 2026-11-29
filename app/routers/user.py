@@ -10,10 +10,11 @@ from app.schemas.user.user_request import (
     UserPasswordChangeRequest,
     UserProfileUpdateRequest,
     UserSignUpRequest,
+    normalize_phone_number,
 )
 from app.auth.session import require_user_id
 from app.schemas.user.user_response import UserSignUpResponse
-from app.exceptions.exceptions_handler import BadRequestException, ConflictException, UnauthorizedException
+from app.exceptions.exceptions_handler import BadRequestException, ConflictException, UnauthorizedException, UnprocessableException
 from app.services.credit_service import get_daily_credits
 from app.services.organization_service import get_active_organization, get_role
 
@@ -42,6 +43,7 @@ def signup_user_handler(body: UserSignUpRequest, session: Session = Depends(get_
     #비밀번호 암호화 후 저장
     user = User(
         name = body.name,
+        age = body.age,
         phone_number = body.phone_number,
         password = password_manager.hash_password(body.password),
     )
@@ -57,8 +59,25 @@ def signup_user_handler(body: UserSignUpRequest, session: Session = Depends(get_
     return {
         "user_id": user.user_id,
         "name": user.name,
+        "age": user.age,
         "phone_number": user.phone_number,
     }
+
+#전화번호 중복 확인 API 엔드포인트 (회원가입 「중복 확인」 버튼)
+#  형식이 틀리면 422, 이미 가입된 번호면 available = false
+@router.get(
+    "/user/phone-availability",
+    status_code = status.HTTP_200_OK,
+)
+def check_phone_availability_handler(phone_number: str, session: Session = Depends(get_db)):
+    try:
+        normalized = normalize_phone_number(phone_number)
+    except ValueError:
+        raise UnprocessableException("잘못된 전화번호입니다.")
+    exists = session.execute(
+        select(User.user_id).where(User.phone_number == normalized)
+    ).scalar_one_or_none()
+    return {"phone_number": normalized, "available": exists is None}
 
 #로그인 API 엔드포인트
 @router.post(
@@ -134,6 +153,7 @@ def get_user_info_handler(request: Request, session: Session = Depends(get_db)):
     return {
         "user_id": user.user_id,
         "name": user.name,
+        "age": user.age,
         "phone_number": user.phone_number,
         #personal | leader | member
         "role": get_role(session, user.user_id),
@@ -160,7 +180,7 @@ def update_user_profile_handler(
     user = _get_current_user(session, user_id)
     user.name = body.name
     session.commit()
-    return {"user_id": user.user_id, "name": user.name, "phone_number": user.phone_number}
+    return {"user_id": user.user_id, "name": user.name, "age": user.age, "phone_number": user.phone_number}
 
 #비밀번호 변경 API 엔드포인트
 @router.patch(

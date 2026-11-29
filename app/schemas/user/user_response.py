@@ -4,4 +4,5 @@ from pydantic import BaseModel
 class UserSignUpResponse(BaseModel):
     user_id: int
     name: str
+    age: int | None = None
     phone_number: str

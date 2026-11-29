@@ -19,6 +19,12 @@ class User(Base):
         nullable = False,
     )
 
+    #나이 (회원가입 시 입력. 이전 가입 계정은 비어 있다)
+    age: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable = True,
+    )
+
     #휴대폰 번호 : 01012345678 형태로 정규화해 저장
     phone_number: Mapped[str] = mapped_column(
         String(11),
