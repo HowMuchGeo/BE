@@ -27,6 +27,11 @@ class TooManyRequestsException(CustomException):
     def __init__(self, message: str = "[ Backend ] : Too Many Requests 429 Error"):
         super().__init__(status_code=status.HTTP_429_TOO_MANY_REQUESTS, message=message)
 
+#사용자 정의 Unprocessable Entity 예외 클래스 정의 (형식은 맞지만 값이 잘못된 경우)
+class UnprocessableException(CustomException):
+    def __init__(self, message: str = "[ Backend ] : Unprocessable Entity 422 Error"):
+        super().__init__(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, message=message)
+
 class BadRequestException(CustomException):
     def __init__(self, message: str = "[ Backend ] : Bad Request 400 Error"):
         super().__init__(status_code=status.HTTP_400_BAD_REQUEST, message=message)

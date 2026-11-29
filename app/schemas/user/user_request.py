@@ -3,7 +3,11 @@ from pydantic import BaseModel, Field, field_validator
 
 #휴대폰 번호 : 010 은 11자리, 구형 011/016/017/018/019 는 10~11자리
 PHONE_NUMBER_PATTERN = re.compile(r"^(?:010\d{8}|01[16789]\d{7,8})$")
-PASSWORD_SPECIAL_CHAR_PATTERN = re.compile(r"[!@#$%^&*(),.?\":{}|<>_]")
+PASSWORD_SPECIAL_CHAR_PATTERN = re.compile(r"[!@#$%^&*(),.?\":{}|<>_\-+=~`'\[\]\\/;]")
+PASSWORD_LETTER_PATTERN = re.compile(r"[A-Za-z]")
+PASSWORD_DIGIT_PATTERN = re.compile(r"\d")
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_RULE_MESSAGE = "8자 이상, 영어, 숫자, 특수문자 3개 조합 필수"
 
 #휴대폰 번호 정규화 : 하이픈·공백 등을 제거하고 숫자만 남긴 뒤 형식 검증
 def normalize_phone_number(value: str) -> str:
@@ -12,10 +16,15 @@ def normalize_phone_number(value: str) -> str:
         raise ValueError("올바른 휴대폰 번호 형식이 아닙니다. (예: 010-1234-5678)")
     return digits
 
-#비밀번호 규칙 : 5자 이상 + 특수문자 1개 이상 (min_length 는 Field 에서 검사)
+#비밀번호 규칙 (기능명세) : 8자 이상 + 영어 · 숫자 · 특수문자 모두 포함
 def validate_password_rule(value: str) -> str:
-    if not PASSWORD_SPECIAL_CHAR_PATTERN.search(value):
-        raise ValueError("[ Backend ] : 패스워드에 특수문자가 적어도 하나는 무조건 추가되어 있어야 합니다.")
+    if (
+        len(value) < PASSWORD_MIN_LENGTH
+        or not PASSWORD_LETTER_PATTERN.search(value)
+        or not PASSWORD_DIGIT_PATTERN.search(value)
+        or not PASSWORD_SPECIAL_CHAR_PATTERN.search(value)
+    ):
+        raise ValueError(PASSWORD_RULE_MESSAGE)
     return value
 
 #이름 규칙 : 앞뒤 공백 제거, 빈 값 거절
@@ -30,8 +39,9 @@ def validate_name_rule(value: str) -> str:
 class UserSignUpRequest(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=50, description="이름")
+    age: int = Field(..., ge=1, le=120, description="나이")
     phone_number: str = Field(..., description="휴대폰 번호 (하이픈 허용)")
-    password: str = Field(..., min_length=5, max_length=128, description="비밀번호")
+    password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=128, description="비밀번호 (8자 이상, 영어 · 숫자 · 특수문자)")
 
     @field_validator("name")
     @classmethod
@@ -72,7 +82,7 @@ class UserProfileUpdateRequest(BaseModel):
 #비밀번호 변경 요청 스키마
 class UserPasswordChangeRequest(BaseModel):
     current_password: str = Field(..., min_length=1, max_length=128, description="현재 비밀번호")
-    new_password: str = Field(..., min_length=5, max_length=128, description="새 비밀번호")
+    new_password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=128, description="새 비밀번호 (8자 이상, 영어 · 숫자 · 특수문자)")
 
     @field_validator("new_password")
     @classmethod

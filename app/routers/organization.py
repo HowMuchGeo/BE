@@ -307,6 +307,7 @@ def list_members(request: Request, session: Session = Depends(get_db)):
             {
                 "user_id": user.user_id,
                 "name": user.name,
+                "age": user.age,
                 "phone_number": user.phone_number,
                 "status": membership.status,
                 "applied_at": membership.applied_at.isoformat(),

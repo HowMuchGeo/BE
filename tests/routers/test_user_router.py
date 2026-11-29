@@ -22,8 +22,9 @@ PROFILE_URL = "/api/v1/user/profile"
 PASSWORD_URL = "/api/v1/user/password"
 
 PHONE = "01012345678"
-PASSWORD = "pass!word"
-SIGNUP_BODY = {"name": "홍길동", "phone_number": "010-1234-5678", "password": PASSWORD}
+PASSWORD = "pass!word1"
+SIGNUP_BODY = {"name": "홍길동", "age": 34, "phone_number": "010-1234-5678", "password": PASSWORD}
+AVAILABILITY_URL = "/api/v1/user/phone-availability"
 
 
 #=== Fixture ===#
@@ -83,7 +84,7 @@ class TestSignup:
 
         assert response.status_code == 201
         body = response.json()
-        assert body == {"user_id": body["user_id"], "name": "홍길동", "phone_number": PHONE}
+        assert body == {"user_id": body["user_id"], "name": "홍길동", "age": 34, "phone_number": PHONE}
 
         user = db.execute(select(User).where(User.phone_number == PHONE)).scalar_one()
         assert user.name == "홍길동"
@@ -120,7 +121,11 @@ class TestSignup:
             pytest.param({"phone_number": "02-123-4567"}, id="invalid-phone"),
             pytest.param({"phone_number": ""}, id="empty-phone"),
             pytest.param({"password": "password"}, id="no-special-char"),
-            pytest.param({"password": "a!b"}, id="too-short"),
+            pytest.param({"password": "a!b1"}, id="too-short"),
+            pytest.param({"password": "pass!word"}, id="no-digit"),
+            pytest.param({"password": "12345678!"}, id="no-letter"),
+            pytest.param({"age": 0}, id="age-zero"),
+            pytest.param({"age": None}, id="age-missing"),
             pytest.param({"name": "  "}, id="blank-name"),
         ],
     )
@@ -187,6 +192,7 @@ class TestSessionFlow:
         assert response.json() == {
             "user_id": registered_user["user_id"],
             "name": "홍길동",
+            "age": 34,
             "phone_number": PHONE,
             "role": "personal",
         }
@@ -211,28 +217,28 @@ def logged_in(user_client: TestClient, registered_user: dict) -> TestClient:
 class TestAccountSettings:
     def test_requires_login(self, user_client: TestClient) -> None:
         assert user_client.patch(PROFILE_URL, json={"name": "새이름"}).status_code == 401
-        assert user_client.patch(PASSWORD_URL, json={"current_password": PASSWORD, "new_password": "new!pass"}).status_code == 401
+        assert user_client.patch(PASSWORD_URL, json={"current_password": PASSWORD, "new_password": "new!pass12"}).status_code == 401
 
     def test_update_name(self, logged_in: TestClient, registered_user: dict) -> None:
         response = logged_in.patch(PROFILE_URL, json={"name": "  김철수 "})
 
         assert response.status_code == 200
-        assert response.json() == {"user_id": registered_user["user_id"], "name": "김철수", "phone_number": PHONE}
+        assert response.json() == {"user_id": registered_user["user_id"], "name": "김철수", "age": 34, "phone_number": PHONE}
         assert logged_in.get(INFO_URL).json()["name"] == "김철수"
 
     def test_blank_name_is_422(self, logged_in: TestClient) -> None:
         assert logged_in.patch(PROFILE_URL, json={"name": "  "}).status_code == 422
 
     def test_change_password(self, logged_in: TestClient) -> None:
-        response = logged_in.patch(PASSWORD_URL, json={"current_password": PASSWORD, "new_password": "new!pass"})
+        response = logged_in.patch(PASSWORD_URL, json={"current_password": PASSWORD, "new_password": "new!pass12"})
 
         assert response.status_code == 200
         logged_in.post(LOGOUT_URL)
         assert logged_in.post(LOGIN_URL, json={"phone_number": PHONE, "password": PASSWORD}).status_code == 401
-        assert logged_in.post(LOGIN_URL, json={"phone_number": PHONE, "password": "new!pass"}).status_code == 200
+        assert logged_in.post(LOGIN_URL, json={"phone_number": PHONE, "password": "new!pass12"}).status_code == 200
 
     def test_wrong_current_password_is_400(self, logged_in: TestClient) -> None:
-        response = logged_in.patch(PASSWORD_URL, json={"current_password": "wrong!pw", "new_password": "new!pass"})
+        response = logged_in.patch(PASSWORD_URL, json={"current_password": "wrong!pw", "new_password": "new!pass12"})
 
         assert response.status_code == 400
         assert response.json()["message"] == "현재 비밀번호가 일치하지 않습니다."
@@ -246,3 +252,27 @@ class TestAccountSettings:
         response = logged_in.patch(PASSWORD_URL, json={"current_password": PASSWORD, "new_password": "password"})
 
         assert response.status_code == 422
+
+
+#=== GET /user/phone-availability (회원가입 「중복 확인」) ===#
+class TestPhoneAvailability:
+    def test_available(self, user_client: TestClient) -> None:
+        response = user_client.get(AVAILABILITY_URL, params={"phone_number": "010-9999-8888"})
+
+        assert response.status_code == 200
+        assert response.json() == {"phone_number": "01099998888", "available": True}
+
+    @pytest.mark.parametrize("phone", ["01012345678", "010-1234-5678"])
+    def test_taken(self, user_client: TestClient, registered_user: dict, phone: str) -> None:
+        response = user_client.get(AVAILABILITY_URL, params={"phone_number": phone})
+
+        assert response.json()["available"] is False
+
+    def test_invalid_is_422(self, user_client: TestClient) -> None:
+        response = user_client.get(AVAILABILITY_URL, params={"phone_number": "02-123"})
+
+        assert response.status_code == 422
+        assert response.json()["message"] == "잘못된 전화번호입니다."
+
+    def test_login_not_required(self, user_client: TestClient) -> None:
+        assert user_client.get(AVAILABILITY_URL, params={"phone_number": "01011112222"}).status_code == 200

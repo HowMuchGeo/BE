@@ -8,11 +8,11 @@ from app.schemas.user.user_request import (
     normalize_phone_number,
 )
 
-VALID_PASSWORD = "pass!word"
+VALID_PASSWORD = "pass!word1"
 
 
 def signup(**overrides) -> UserSignUpRequest:
-    data = {"name": "홍길동", "phone_number": "010-1234-5678", "password": VALID_PASSWORD}
+    data = {"name": "홍길동", "age": 34, "phone_number": "010-1234-5678", "password": VALID_PASSWORD}
     data.update(overrides)
     return UserSignUpRequest(**data)
 
@@ -75,17 +75,24 @@ class TestUserSignUpRequest:
     @pytest.mark.parametrize(
         "password",
         [
-            "ab!c",        #5자 미만
-            "password",    #특수문자 없음
+            "ab!c12",      #8자 미만
+            "password1",   #특수문자 없음
+            "pass!word",   #숫자 없음
+            "12345678!",   #영어 없음
         ],
     )
     def test_weak_password_is_rejected(self, password: str) -> None:
         with pytest.raises(ValidationError):
             signup(password=password)
 
-    @pytest.mark.parametrize("field", ["name", "phone_number", "password"])
+    @pytest.mark.parametrize("age", [0, 121, -1])
+    def test_invalid_age_is_rejected(self, age: int) -> None:
+        with pytest.raises(ValidationError):
+            signup(age=age)
+
+    @pytest.mark.parametrize("field", ["name", "age", "phone_number", "password"])
     def test_required_fields(self, field: str) -> None:
-        data = {"name": "홍길동", "phone_number": "01012345678", "password": VALID_PASSWORD}
+        data = {"name": "홍길동", "age": 34, "phone_number": "01012345678", "password": VALID_PASSWORD}
         data.pop(field)
         with pytest.raises(ValidationError):
             UserSignUpRequest(**data)
