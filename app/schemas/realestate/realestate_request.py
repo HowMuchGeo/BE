@@ -132,6 +132,10 @@ class ContributionRequest(BaseModel):
         description="재개발 의무 임대 기준 (세부 설정). area = 연면적의 10% (기본) · households = 세대수의 15% "
                     "(서울특별시고시 제2022-493호). 재건축은 의무 임대가 없어 쓰지 않는다",
     )
+    member_price_target_rate: Optional[float] = Field(
+        None, ge=50, le=200,
+        description="조합원분양가 비율 자동(슬라이더 값 null)일 때 맞출 관리처분 비례율 목표(%). 없으면 100%",
+    )
     owner: OwnerRequestDTO
 
     #사업 유형
