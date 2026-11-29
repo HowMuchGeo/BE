@@ -14,6 +14,8 @@ from app.models.payment import PaymentOrder
 from app.schemas.payment.payment_request import PaymentReadyRequest
 from app.schemas.payment.payment_response import PaymentReadyResponse, ProductResponse
 from app.services.payment_service import fulfill_order, get_product, list_products, validate_purchase
+from app.services.notification_service import notify
+from app.auth.session import require_user_id
 
 #결제 라우터 (크레딧 충전 · 조합 플랜 통합)
 router = APIRouter(
@@ -62,6 +64,36 @@ def get_products():
         )
         for product in list_products()
     ]
+
+#결제 내역 API 엔드포인트 (결제창만 열고 끝난 ready 주문은 제외, 최신순)
+@router.get("/history")
+def get_payment_history(
+    limit: int = Query(20, ge=1, le=100),
+    user_id: int = Depends(require_user_id),
+    session: Session = Depends(get_db),
+):
+    orders = session.execute(
+        select(PaymentOrder)
+        .where(PaymentOrder.user_id == user_id, PaymentOrder.status != "ready")
+        .order_by(PaymentOrder.created_at.desc(), PaymentOrder.order_id.desc())
+        .limit(limit)
+    ).scalars().all()
+    return {
+        "payments": [
+            {
+                "order_id": order.order_id,
+                "product_type": order.product_type,
+                "product_code": order.product_code,
+                "item_name": order.item_name,
+                "amount": order.amount,
+                "credit_amount": order.credit_amount,
+                "status": order.status,
+                "created_at": order.created_at.isoformat(),
+                "approved_at": order.approved_at.isoformat() if order.approved_at else None,
+            }
+            for order in orders
+        ]
+    }
 
 #결제 준비 API 엔드포인트
 @router.post("/ready", response_model=PaymentReadyResponse)
@@ -166,6 +198,14 @@ async def payment_approve(
     await fulfill_order(session, order)
     order.status = "approved"
     order.approved_at = datetime.now(timezone.utc)
+    notify(
+        session,
+        order.user_id,
+        "payment",
+        "결제 완료",
+        f"{order.item_name} 결제가 완료되었습니다. (₩{order.amount:,})",
+        "/profile",
+    )
     session.commit()
 
     if order.product_type == "credit":
