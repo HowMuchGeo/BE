@@ -27,9 +27,12 @@ class Product:
     credit_amount: int | None = None
     plan: Plan | None = None
 
-#개인 크레딧 상품
+#개인 크레딧 상품 : 5 ~ 30회 (5회 단위, 1회 ₩100). 기존 CREDIT_5(₩500) 와 같은 단가
+CREDIT_UNIT_PRICE = 100
+CREDIT_AMOUNTS = (5, 10, 15, 20, 25, 30)
 CREDIT_PRODUCTS: dict[str, Product] = {
-    "CREDIT_5": Product("CREDIT_5", "credit", "개인 크레딧 5회권", 500, credit_amount=5),
+    f"CREDIT_{amount}": Product(f"CREDIT_{amount}", "credit", f"개인 크레딧 {amount}회권", amount * CREDIT_UNIT_PRICE, credit_amount=amount)
+    for amount in CREDIT_AMOUNTS
 }
 
 #조합 플랜 상품 (plan_service.PLANS 를 상품으로 노출)
