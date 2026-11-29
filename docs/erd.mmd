@@ -6,11 +6,14 @@ erDiagram
     user ||--o{ organization_scenarios : "updated_by"
     user ||--o{ payment_order : "pays"
     organization |o--o{ payment_order : "plan orders (SET NULL)"
+    user ||--o{ saved_analysis : "saves (내 폴더)"
+    user ||--o{ notification : "receives (알림함)"
+    user ||--o| notification_setting : "configures"
 
     user {
         int user_id PK
-        varchar user_name UK
-        varchar email UK
+        varchar name "이름"
+        varchar phone_number UK "로그인 ID, 숫자만"
         varchar password
     }
 
@@ -57,4 +60,32 @@ erDiagram
         varchar status "ready | approved | cancelled | failed"
         timestamptz created_at
         timestamptz approved_at
+    }
+
+    saved_analysis {
+        int analysis_id PK
+        int user_id FK
+        varchar name
+        varchar project_type "재개발 | 재건축, nullable"
+        varchar address "nullable"
+        json scenario_data "조합 기준안과 같은 형식"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    notification {
+        int notification_id PK
+        int user_id FK
+        varchar category "organization | payment"
+        varchar title
+        varchar message
+        varchar link "nullable"
+        boolean is_read
+        timestamptz created_at
+    }
+
+    notification_setting {
+        int user_id PK,FK
+        boolean organization_enabled
+        boolean payment_enabled
     }

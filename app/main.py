@@ -21,6 +21,13 @@ settings.validate_required()
 FRONTEND_URL = os.getenv("FRONTEND_URL")
 COOKIE_SECRET_KEY = os.getenv("COOKIE_SECRET_KEY")
 
+#CORS 허용 Origin : FRONTEND_URL + CORS_ALLOW_ORIGINS (쉼표 구분, 로컬 개발 서버 등)
+CORS_ALLOW_ORIGINS = sorted({
+    origin.strip().rstrip("/")
+    for origin in [FRONTEND_URL, *os.getenv("CORS_ALLOW_ORIGINS", "").split(",")]
+    if origin and origin.strip()
+})
+
 #FastAPI 객체 생성
 app = FastAPI()
 
@@ -34,6 +41,8 @@ from app.routers.payment import router as payment_router
 from app.routers.organization import router as organization_router
 from app.routers.health import router as health_router
 from app.routers.location_transformation import router as location_router
+from app.routers.saved_analysis import router as saved_analysis_router
+from app.routers.notification import router as notification_router
 
 #Database 테이블 생성 이벤트 핸들러 등록
 @app.on_event("startup")
@@ -52,6 +61,8 @@ app.include_router(payment_router)
 app.include_router(organization_router)
 app.include_router(health_router)
 app.include_router(location_router)
+app.include_router(saved_analysis_router)
+app.include_router(notification_router)
 
 #사용자 정의 예외 처리기 등록
 add_exception_handlers(app)
@@ -67,7 +78,7 @@ app.add_middleware(
 #MiddleWare 설정 (개발단계 임시 설정)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[FRONTEND_URL.rstrip("/")],
+    allow_origins=CORS_ALLOW_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

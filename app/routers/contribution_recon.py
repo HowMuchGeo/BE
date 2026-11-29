@@ -169,6 +169,8 @@ async def get_recon_contribution(req: ContributionRequest, request: Request, ses
         #  MEMBER_PRICE_TARGET_RATE(100%)가 되도록 아래 단계 계산 직전에 역산한다.
         #  숫자를 보내면(사용자가 슬라이더를 움직였다) 그 값을 그대로 쓴다
         member_price_auto = sliders.get("member_price_ratio") is None
+        #자동일 때 맞출 관리처분 비례율 목표 (화면의 「비례율만 재조정」). 없으면 기본 100%
+        target_rate = req.member_price_target_rate or MEMBER_PRICE_TARGET_RATE
         if member_price_auto:
             #역산 전 임시값. ProjectParams 를 만들려면 숫자가 필요하다 (결과에는 쓰이지 않는다)
             sliders["member_price_ratio"] = MEMBER_PRICE_RATIO_MAX
@@ -603,7 +605,7 @@ async def get_recon_contribution(req: ContributionRequest, request: Request, ses
         if member_price_auto:
             mgmt_params = build_params(sale_mgmt, 1.0, mgmt_years, 1.0)
             mgmt_alloc = calc_allocation(mgmt_params, calc_area(mgmt_params))
-            member_ratio_solved = solve_member_price_ratio(mgmt_params, mgmt_alloc, MEMBER_PRICE_TARGET_RATE)
+            member_ratio_solved = solve_member_price_ratio(mgmt_params, mgmt_alloc, target_rate)
             if member_ratio_solved is None:
                 ratio = MEMBER_PRICE_RATIO_MAX
                 member_price_warnings.append("조합원 분양 몫이 없어 조합원분양가 비율을 역산하지 못했습니다.")
@@ -642,12 +644,12 @@ async def get_recon_contribution(req: ContributionRequest, request: Request, ses
             floor_text = "0원으로 낮춰도" if MEMBER_PRICE_RATIO_MIN <= 0 else f"일반분양가의 {MEMBER_PRICE_RATIO_MIN:.0%}까지 낮춰도"
             member_price_warnings.append(
                 f"조합원분양가를 {floor_text} 관리처분 비례율이 "
-                f"{mgmt_rate:.0f}%로 {MEMBER_PRICE_TARGET_RATE:.0f}%를 넘습니다. 사업성이 매우 높은 조건입니다."
+                f"{mgmt_rate:.0f}%로 {target_rate:.0f}%를 넘습니다. 사업성이 매우 높은 조건입니다."
             )
         elif member_ratio_bound == "max":
             member_price_warnings.append(
                 f"조합원분양가를 일반분양가와 같게 정해도 관리처분 비례율이 {mgmt_rate:.0f}%로 "
-                f"{MEMBER_PRICE_TARGET_RATE:.0f}%에 못 미칩니다. 사업성이 낮은 조건입니다."
+                f"{target_rate:.0f}%에 못 미칩니다. 사업성이 낮은 조건입니다."
             )
 
         #엔진의 "통상 범위" 경고는 ④ 준공 정산 비례율을 본다. 자동이면 ① 이 100% 로 맞춰져 있으므로
@@ -786,7 +788,7 @@ async def get_recon_contribution(req: ContributionRequest, request: Request, ses
             "general_price_start_per_m2": round(sale_start, 2),
             #비율 : auto 면 관리처분 비례율이 target_rate 가 되도록 역산한 값 (solved = 범위 제한 전, bound = 걸린 끝 min/max)
             "member_price_mode": "auto" if member_price_auto else "manual",
-            "member_price_target_rate": MEMBER_PRICE_TARGET_RATE if member_price_auto else None,
+            "member_price_target_rate": target_rate if member_price_auto else None,
             "member_price_ratio_solved": round(member_ratio_solved, 4) if member_ratio_solved is not None else None,
             "member_price_ratio_bound": member_ratio_bound,
             "member_price_ratio": member_price_ratio,

@@ -16,6 +16,7 @@ from app.services.organization_service import (
 )
 from app.schemas.user.user_request import JoinOrganizationRequest
 from app.schemas.organization_scenario import OrganizationScenarioCreate
+from app.services.notification_service import notify
 
 #조직 라우터
 router = APIRouter(
@@ -187,7 +188,7 @@ def get_my_organization(request: Request, session: Session = Depends(get_db)):
             "role": "member",
             "organization_id": organization.organization_id if organization else None,
             "membership_status": membership.status,
-            "organization_name": leader.user_name if leader else None,
+            "organization_name": leader.name if leader else None,
             "plan_name": plan.name if plan else None,
             "price": plan.price if plan else None,
             "duration_months": plan.duration_months if plan else None,
@@ -233,6 +234,17 @@ def apply_to_organization(body: JoinOrganizationRequest, request: Request, sessi
 
     #조직 멤버십 추가 (조합장 승인 대기)
     session.add(OrganizationMembership(organization_id=organization.organization_id, user_id=user_id, status="pending"))
+
+    #조합장에게 가입 신청 알림
+    applicant = session.get(User, user_id)
+    notify(
+        session,
+        organization.leader_user_id,
+        "organization",
+        "새 가입 신청",
+        f"{applicant.name if applicant else '사용자'}님이 조합 가입을 신청했습니다.",
+        "/organization",
+    )
     session.commit()
 
     return {"status": "pending", "message": "조합장 승인 대기 상태입니다."}
@@ -250,6 +262,21 @@ def leave_organization(request: Request, session: Session = Depends(get_db)):
     membership = get_membership(session, user_id)
     if not membership:
         raise BadRequestException("탈퇴할 조합 가입 내역이 없습니다.")
+
+    #조합장에게 탈퇴(신청 취소) 알림
+    organization = session.get(Organization, membership.organization_id)
+    member = session.get(User, user_id)
+    if organization:
+        member_name = member.name if member else "사용자"
+        notify(
+            session,
+            organization.leader_user_id,
+            "organization",
+            "구성원 탈퇴" if membership.status == "active" else "가입 신청 취소",
+            f"{member_name}님이 조합에서 탈퇴했습니다." if membership.status == "active"
+            else f"{member_name}님이 조합 가입 신청을 취소했습니다.",
+            "/organization",
+        )
 
     session.delete(membership)
     session.commit()
@@ -279,8 +306,8 @@ def list_members(request: Request, session: Session = Depends(get_db)):
         "members": [
             {
                 "user_id": user.user_id,
-                "user_name": user.user_name,
-                "email": user.email,
+                "name": user.name,
+                "phone_number": user.phone_number,
                 "status": membership.status,
                 "applied_at": membership.applied_at.isoformat(),
             }
@@ -316,6 +343,14 @@ def approve_member(member_user_id: int, request: Request, session: Session = Dep
 
     membership.status = "active"
     membership.approved_at = datetime.now(timezone.utc)
+    notify(
+        session,
+        member_user_id,
+        "organization",
+        "조합 가입 승인",
+        "조합 가입이 승인되었습니다. 플랜 기간 동안 무제한 크레딧을 이용할 수 있습니다.",
+        "/organization",
+    )
     session.commit()
     return {"status": "active"}
 
@@ -343,6 +378,17 @@ def remove_member(member_user_id: int, request: Request, session: Session = Depe
     ).scalar_one_or_none()
     if not membership:
         raise BadRequestException("해당 구성원을 찾을 수 없습니다.")
+
+    #대상 사용자에게 거절 · 제외 알림
+    was_pending = membership.status == "pending"
+    notify(
+        session,
+        member_user_id,
+        "organization",
+        "가입 신청 거절" if was_pending else "조합에서 제외됨",
+        "조합장이 가입 신청을 거절했습니다." if was_pending else "조합장이 회원님을 조합에서 제외했습니다. 이제 개인 크레딧이 적용됩니다.",
+        "/organization",
+    )
 
     session.delete(membership)
     session.commit()
