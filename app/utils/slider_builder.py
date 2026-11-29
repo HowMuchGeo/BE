@@ -12,6 +12,7 @@ from app.config.recon_defaults import (
 )
 from app.config.engine_defaults import (
     PARKING_MARGIN_DEFAULT,
+    PARKING_MARGIN_INPUT_MAX,
     PARKING_MARGIN_MAX,
     PARKING_MARGIN_MIN,
     COMPLETION_GAP_MIN,
@@ -99,7 +100,11 @@ def build_sliders(
         },
 
         #주차 여유율
-        "parking_margin": {"value": PARKING_MARGIN_DEFAULT, "min": PARKING_MARGIN_MIN, "max": PARKING_MARGIN_MAX},
+        #슬라이더는 min ~ max(실측 범위), 칸에 직접 치는 값은 min ~ input_max 까지 받는다
+        "parking_margin": {
+            "value": PARKING_MARGIN_DEFAULT, "min": PARKING_MARGIN_MIN, "max": PARKING_MARGIN_MAX,
+            "input_max": PARKING_MARGIN_INPUT_MAX,
+        },
 
         #상가 비율
         "commercial_ratio": {
