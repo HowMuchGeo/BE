@@ -43,6 +43,7 @@ from app.routers.health import router as health_router
 from app.routers.location_transformation import router as location_router
 from app.routers.saved_analysis import router as saved_analysis_router
 from app.routers.notification import router as notification_router
+from app.routers.apartment import router as apartment_router
 
 #Database 테이블 생성 이벤트 핸들러 등록
 @app.on_event("startup")
@@ -63,6 +64,7 @@ app.include_router(health_router)
 app.include_router(location_router)
 app.include_router(saved_analysis_router)
 app.include_router(notification_router)
+app.include_router(apartment_router)
 
 #사용자 정의 예외 처리기 등록
 add_exception_handlers(app)
