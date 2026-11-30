@@ -17,6 +17,7 @@ class ApartmentComplexItem(BaseModel):
     )
     household_count: Optional[int] = Field(None, description="세대수 (건축물대장 총괄표제부)")
     approval_year: Optional[int] = Field(None, description="사용승인 연도")
+    confirmed: bool = Field(True, description="건축물대장에서 아파트로 확인했는지. false 면 사용자 주소의 필지를 그대로 돌려준 것이다 (self 만 해당)")
     parcels: List[ApartmentParcel]
 
 class AdjacentApartmentsResponse(BaseModel):
