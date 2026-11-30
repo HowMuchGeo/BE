@@ -21,3 +21,4 @@ class ApartmentComplexItem(BaseModel):
 
 class AdjacentApartmentsResponse(BaseModel):
     apartments: List[ApartmentComplexItem] = Field(..., description="사용자 주소의 단지가 맨 앞. 아파트를 못 찾으면 빈 목록")
+    unchecked_count: int = Field(0, description="건축물대장 조회에 실패해 아파트인지 확인하지 못한 후보 필지 수. 0 보다 크면 목록이 빠졌을 수 있다")

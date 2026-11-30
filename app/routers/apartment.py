@@ -25,9 +25,9 @@ async def get_adjacent_apartments(req: AdjacentApartmentsRequest, request: Reque
         raise UnauthorizedException("로그인이 필요합니다.")
 
     try:
-        apartments = await apartment_service.get_adjacent_apartments(req.latitude, req.longitude)
+        apartments, unchecked = await apartment_service.get_adjacent_apartments(req.latitude, req.longitude)
     except Exception as err:
         logger.warning(f"[ Log ] : Apartment API 호출 실패 : ({req.latitude}, {req.longitude}) : {err}")
         raise ServiceUnavailableException("아파트 목록을 불러오는 중 오류가 발생했습니다.")
 
-    return {"apartments": apartments}
+    return {"apartments": apartments, "unchecked_count": unchecked}

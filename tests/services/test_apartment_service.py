@@ -68,7 +68,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _run(lat: float = LAT, lng: float = LNG) -> list[dict]:
-    return asyncio.run(svc.get_adjacent_apartments(lat, lng))
+    return asyncio.run(svc.get_adjacent_apartments(lat, lng))[0]
 
 
 def test_own_complex_first_with_annex(fake) -> None:
@@ -105,3 +105,23 @@ def test_no_apartment_returns_empty(fake, monkeypatch: pytest.MonkeyPatch) -> No
         return {"has_building": False}
     monkeypatch.setattr(svc, "fetch_building_cached", no_building)
     assert _run() == []
+
+
+def test_ledger_failure_is_counted_not_hidden(fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    #도로 건너 단지(C)의 건축물대장 조회가 실패하면 목록에서는 빠지지만 확인 못 한 수로 센다 (한 번 더 시도한 뒤)
+    calls: list[str] = []
+
+    async def building(pnu: str) -> dict:
+        calls.append(pnu)
+        if pnu == "C":
+            return {"has_building": False, "fallback": True}
+        if pnu in APARTMENTS:
+            return {"has_building": True, "main_purpose": "공동주택", "etc_purpose": "아파트", "floors": 15,
+                    "household_count": APARTMENTS[pnu][0], "approval_ymd": APARTMENTS[pnu][1]}
+        return {"has_building": False}
+
+    monkeypatch.setattr(svc, "fetch_building_cached", building)
+    items, unchecked = asyncio.run(svc.get_adjacent_apartments(LAT, LNG))
+    assert {item["id"] for item in items} == {"A", "B"}
+    assert unchecked == 1
+    assert calls.count("C") == 2
