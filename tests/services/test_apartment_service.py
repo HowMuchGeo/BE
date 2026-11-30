@@ -100,10 +100,37 @@ def test_point_on_road_snaps_to_nearest_complex(fake) -> None:
     assert items and items[0]["relation"] == "self"
 
 
-def test_no_apartment_returns_empty(fake, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unconfirmed_address_parcel_is_still_returned(fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    #아파트로 확인하지 못해도 주소의 필지는 돌려준다 (그 필지만으로 바로 계산할 수 있게)
     async def no_building(pnu: str) -> dict:
         return {"has_building": False}
     monkeypatch.setattr(svc, "fetch_building_cached", no_building)
+    items = _run()
+    assert len(items) == 1
+    assert items[0]["relation"] == "self" and items[0]["confirmed"] is False
+    assert [p["pnu"] for p in items[0]["parcels"]] == ["A"]
+
+
+def test_own_ledger_failure_keeps_parcel_and_neighbors(fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    #내 단지의 건축물대장 조회만 실패해도 주소 필지와 이웃 단지는 나온다
+    async def building(pnu: str) -> dict:
+        if pnu in ("A", "A2"):
+            return {"has_building": False, "fallback": True}
+        if pnu in APARTMENTS:
+            return {"has_building": True, "main_purpose": "공동주택", "etc_purpose": "아파트", "floors": 15,
+                    "household_count": APARTMENTS[pnu][0], "approval_ymd": APARTMENTS[pnu][1]}
+        return {"has_building": False}
+    monkeypatch.setattr(svc, "fetch_building_cached", building)
+    items, unchecked = asyncio.run(svc.get_adjacent_apartments(LAT, LNG))
+    assert items[0]["id"] == "A" and items[0]["confirmed"] is False
+    assert "B" in {item["id"] for item in items}
+    assert unchecked >= 1
+
+
+def test_no_parcel_at_address_returns_empty(fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_tiles(tile):
+        return []
+    monkeypatch.setattr(svc.cadastral_service, "fetch_tile_features", no_tiles)
     assert _run() == []
 
 

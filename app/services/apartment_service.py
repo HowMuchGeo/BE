@@ -278,17 +278,28 @@ async def get_adjacent_apartments(latitude: float, longitude: float) -> tuple[li
     )
     own_parcel, own_ledger = None, None
     own_reasons: list[str] = []
-    for candidate in containing + [p for d, p in nearby if d <= SELF_SNAP_M][:3]:
+    own_pool = containing + [p for d, p in nearby if d <= SELF_SNAP_M][:3]
+    for candidate in own_pool:
         ledger, reason = await _apartment_ledger(candidate.pnu)
         own_reasons.append(f"{candidate.jibun}:{reason}")
         if ledger is not None:
             own_parcel, own_ledger = candidate, ledger
             break
+    own_failed = sum(1 for reason in own_reasons if reason.endswith(":failed"))
     if own_parcel is None or own_ledger is None:
-        logger.warning(f"[ Log ] : 인접 아파트 ({latitude:.6f}, {longitude:.6f}) 사용자 주소의 단지 없음 : {own_reasons}")
-        return [], sum(1 for reason in own_reasons if reason.endswith(":failed"))
-
-    own_item, own_pnus = await _build_item(own_parcel, own_ledger, "self", by_pnu)
+        logger.warning(f"[ Log ] : 인접 아파트 ({latitude:.6f}, {longitude:.6f}) 사용자 주소의 단지를 아파트로 확인하지 못함 : {own_reasons}")
+        if not own_pool:
+            return [], own_failed
+        #아파트로 확인하지 못해도 주소의 필지는 돌려준다 — 그 필지만으로 바로 계산할 수 있어야 한다 (confirmed = False)
+        own_parcel = own_pool[0]
+        own_pnus = {own_parcel.pnu}
+        own_item = {
+            "id": own_parcel.pnu, "name": own_parcel.address or own_parcel.jibun, "address": own_parcel.address, "relation": "self",
+            "household_count": None, "approval_year": None, "confirmed": False,
+            "parcels": [{"pnu": own_parcel.pnu, "area_m2": own_parcel.area_m2, "land_price_per_m2": own_parcel.land_price_per_m2}],
+        }
+    else:
+        own_item, own_pnus = await _build_item(own_parcel, own_ledger, "self", by_pnu)
     own_members = [by_pnu[p] for p in own_pnus]
 
     #③ 단지 경계에서 가까운 대지 필지 (사이에 도로만 있는 것)
@@ -309,7 +320,7 @@ async def get_adjacent_apartments(latitude: float, longitude: float) -> tuple[li
 
     #④ 건축물대장으로 아파트인지 확인 → 단지별로 묶기 (다른 단지의 부속지번으로 이미 들어간 필지는 건너뛴다)
     checked = await bounded_gather((_apartment_ledger(parcel.pnu) for _, parcel in candidates), EXTERNAL_CALL_LIMIT)
-    failed = sum(1 for _, reason in checked if reason == "failed")
+    failed = own_failed + sum(1 for _, reason in checked if reason == "failed")
     logger.warning(
         f"[ Log ] : 인접 아파트 ({latitude:.6f}, {longitude:.6f}) 내 단지 {own_parcel.jibun} 필지 {sorted(own_pnus)} / 후보 "
         + ", ".join(f"{parcel.jibun}({gap:.0f}m · {parcel.area_m2:,.0f}㎡)={reason}" for (gap, parcel), (_, reason) in zip(candidates, checked))
