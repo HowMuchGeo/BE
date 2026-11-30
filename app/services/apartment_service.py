@@ -212,11 +212,20 @@ async def fetch_complex_name(pnu: str) -> str:
     return await asyncio.to_thread(_complex_name_sync, pnu)
 
 
-async def _apartment_ledger(pnu: str) -> dict | None:
+#건축물대장으로 아파트인지 확인. 반환 : (아파트면 대장, 판정 사유)
+#  사유 : apartment · not_apartment(건물은 있으나 아파트가 아님) · no_building(대장 없음) · failed(조회 실패 — 한 번 더 시도한 뒤)
+#  조회 실패를 "아파트 아님" 으로 조용히 넘기면 목록에서 단지가 이유 없이 빠진다 → 따로 센다
+async def _apartment_ledger(pnu: str) -> tuple[dict | None, str]:
     ledger = await fetch_building_cached(pnu)
-    if ledger.get("has_building") and is_apartment(ledger.get("main_purpose", ""), ledger.get("etc_purpose", ""), ledger.get("floors", 0)):
-        return ledger
-    return None
+    if ledger.get("fallback"):
+        ledger = await fetch_building_cached(pnu)
+    if ledger.get("fallback"):
+        return None, "failed"
+    if not ledger.get("has_building"):
+        return None, "no_building"
+    if is_apartment(ledger.get("main_purpose", ""), ledger.get("etc_purpose", ""), ledger.get("floors", 0)):
+        return ledger, "apartment"
+    return None, f"not_apartment({ledger.get('main_purpose', '')}/{ledger.get('etc_purpose', '')}/{ledger.get('floors', 0)}층)"
 
 
 def _year(ymd: str) -> int | None:
@@ -242,7 +251,8 @@ async def _build_item(parcel: Parcel, ledger: dict, relation: str, by_pnu: dict[
 
 
 #=== 진입점 ===#
-async def get_adjacent_apartments(latitude: float, longitude: float) -> list[dict]:
+#반환 : (단지 목록, 건축물대장 조회에 실패해 확인하지 못한 후보 필지 수)
+async def get_adjacent_apartments(latitude: float, longitude: float) -> tuple[list[dict], int]:
     box = cadastral_service.box_around(longitude, latitude, SEARCH_RADIUS_M)
     results = await asyncio.gather(
         *(cadastral_service.fetch_tile_features(tile) for tile in cadastral_service.tiles_in_box(box)), return_exceptions=True
@@ -267,13 +277,16 @@ async def get_adjacent_apartments(latitude: float, longitude: float) -> list[dic
         ((_point_to_parcel(origin, p)[0], p) for p in parcels if p not in containing and p.category == "대"), key=lambda item: item[0]
     )
     own_parcel, own_ledger = None, None
+    own_reasons: list[str] = []
     for candidate in containing + [p for d, p in nearby if d <= SELF_SNAP_M][:3]:
-        ledger = await _apartment_ledger(candidate.pnu)
+        ledger, reason = await _apartment_ledger(candidate.pnu)
+        own_reasons.append(f"{candidate.jibun}:{reason}")
         if ledger is not None:
             own_parcel, own_ledger = candidate, ledger
             break
     if own_parcel is None or own_ledger is None:
-        return []
+        logger.warning(f"[ Log ] : 인접 아파트 ({latitude:.6f}, {longitude:.6f}) 사용자 주소의 단지 없음 : {own_reasons}")
+        return [], sum(1 for reason in own_reasons if reason.endswith(":failed"))
 
     own_item, own_pnus = await _build_item(own_parcel, own_ledger, "self", by_pnu)
     own_members = [by_pnu[p] for p in own_pnus]
@@ -295,9 +308,14 @@ async def get_adjacent_apartments(latitude: float, longitude: float) -> list[dic
     candidates = candidates[:MAX_CANDIDATES]
 
     #④ 건축물대장으로 아파트인지 확인 → 단지별로 묶기 (다른 단지의 부속지번으로 이미 들어간 필지는 건너뛴다)
-    ledgers = await bounded_gather((_apartment_ledger(parcel.pnu) for _, parcel in candidates), EXTERNAL_CALL_LIMIT)
+    checked = await bounded_gather((_apartment_ledger(parcel.pnu) for _, parcel in candidates), EXTERNAL_CALL_LIMIT)
+    failed = sum(1 for _, reason in checked if reason == "failed")
+    logger.warning(
+        f"[ Log ] : 인접 아파트 ({latitude:.6f}, {longitude:.6f}) 내 단지 {own_parcel.jibun} 필지 {sorted(own_pnus)} / 후보 "
+        + ", ".join(f"{parcel.jibun}({gap:.0f}m · {parcel.area_m2:,.0f}㎡)={reason}" for (gap, parcel), (_, reason) in zip(candidates, checked))
+    )
     items, used = [own_item], set(own_pnus)
-    for (gap, parcel), ledger in zip(candidates, ledgers):
+    for (gap, parcel), (ledger, _) in zip(candidates, checked):
         if ledger is None or parcel.pnu in used:
             continue
         relation = "adjacent" if gap < ADJACENT_GAP_M else "across_road"
@@ -305,4 +323,4 @@ async def get_adjacent_apartments(latitude: float, longitude: float) -> list[dic
         item["parcels"] = [p for p in item["parcels"] if p["pnu"] not in used]
         used |= member_pnus
         items.append(item)
-    return items
+    return items, failed
